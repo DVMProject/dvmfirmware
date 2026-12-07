@@ -5,12 +5,13 @@
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  *  Copyright (C) 2009-2017 Jonathan Naylor, G4KLX
- *  Copyright (C) 2017-2025 Bryan Biedenkapp, N2PLL
+ *  Copyright (C) 2017-2026 Bryan Biedenkapp, N2PLL
  *  Copyright (C) 2024 Patrick McDonnell, W3AXL
  *
  */
 #include "Globals.h"
 #include "p25/P25RX.h"
+#include "p25/P25NIDMatch.h"
 #include "Utils.h"
 
 using namespace p25;
@@ -641,8 +642,9 @@ bool P25RX::decodeNid(uint16_t start)
     if (nidStartPtr >= P25_LDU_FRAME_LENGTH_SAMPLES)
         nidStartPtr -= P25_LDU_FRAME_LENGTH_SAMPLES;
 
-    uint8_t nid[P25_NID_LENGTH_BYTES];
-    samplesToBits(nidStartPtr, P25_NID_LENGTH_SYMBOLS, nid, 0U, m_centreVal, m_thresholdVal);
+    // all 64 NID bits and the status symbol inside them
+    uint8_t nid[P25_NID_RX_LENGTH_BYTES];
+    samplesToBits(nidStartPtr, P25_NID_RX_LENGTH_SYMBOLS, nid, 0U, m_centreVal, m_thresholdVal);
 
     DEBUG3("P25RX::decodeNid() sync [b0 - b1]", nid[0], nid[1]);
 
@@ -652,6 +654,15 @@ bool P25RX::decodeNid(uint16_t start)
         return true;
     }
 
+    // error-correct the NID against the codewords that carry our NAC
+    uint8_t duid = 0U, errs = 0U;
+    if (nidMatch(nid, m_nac, duid, errs)) {
+        m_duid = duid;
+        DEBUG3("P25RX::decodeNid() DUID for xDU, NID errs", m_duid, errs);
+        return true;
+    }
+
+    // beyond correction; still accept an exact NAC as before
     uint16_t nac = (nid[0U] << 4) | ((nid[1U] & 0xF0U) >> 4);
     if (nac == m_nac) {
         m_duid = nid[1U] & 0x0FU;
